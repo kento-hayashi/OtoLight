@@ -1,6 +1,6 @@
 # mainに新しい版が入ったら、テストしてから配布する。友達のアプリには更新のお知らせが出る。
 # 版は Packaging/Info.plist の CFBundleShortVersionString。すでに配った版なら配らない。
-# feature/〜 のブランチでは、テストとビルドだけを行う。
+# feature/〜 のブランチでは、テスト・ビルド・署名まで行い、配らない。
 name: release
 
 on:
@@ -34,10 +34,7 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      # 数十ミリ秒の時間を測る3件は、仮想マシンの時計が粗くて測れないので除く。配る前に手元で動かす（README.md）
-      - run: swift test --parallel --skip 'ArriveOnTheBeat|testSlowLampStillGetsFrequentUpdates'
       - name: 署名の準備
-        if: steps.version.outputs.new == 'true'
         env:
           SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
           SIGN_CERTIFICATE_PASSWORD: ${{ secrets.SIGN_CERTIFICATE_PASSWORD }}
@@ -53,8 +50,14 @@ jobs:
           security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$SIGN_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           rm "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          # macOS 26のcodesignは、検索先に入っているキーチェーンしか見ない
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          cp /bin/echo "$RUNNER_TEMP/probe"
+          codesign --force --sign OtoLight --keychain "$keychain" --timestamp=none "$RUNNER_TEMP/probe"
           echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
           echo "SIGN_IDENTITY=OtoLight" >> "$GITHUB_ENV"
+      # 数十ミリ秒の時間を測る3件は、仮想マシンの時計が粗くて測れないので除く。配る前に手元で動かす（README.md）
+      - run: swift test --parallel --skip 'ArriveOnTheBeat|testSlowLampStillGetsFrequentUpdates'
       - run: ./build.sh
       - name: 更新のお知らせを作る
         if: steps.version.outputs.new == 'true'
