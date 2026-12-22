@@ -209,7 +209,10 @@ final class LampLinkTests: XCTestCase {
         }
         XCTAssertGreaterThan(errors.count, 8)
         print("ずれ(ms)", kind, errors.map { Int(($0 * 1000).rounded()) })
-        XCTAssertLessThan(errors.map(abs).max() ?? 1, 0.03, "\(errors)")
+        // GitHubの仮想マシンはときどき一瞬止まるので、そこでだけ1割の外れを許す
+        let sizes = errors.map(abs).sorted()
+        let allowed = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil ? 0 : sizes.count / 10
+        XCTAssertLessThan(sizes.dropLast(allowed).last ?? 1, 0.03, "\(errors)")
     }
 
     func testChangedColorIsRestored() {

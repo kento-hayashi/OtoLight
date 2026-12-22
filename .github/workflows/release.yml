@@ -34,7 +34,9 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - run: swift test --parallel
+      # 時間を測るテストは、ほかのテストに邪魔されないよう1つずつ動かす
+      - run: swift test --parallel --skip 'ArriveOnTheBeat|testSlowLampStillGetsFrequentUpdates'
+      - run: swift test --skip-build --filter 'ArriveOnTheBeat|testSlowLampStillGetsFrequentUpdates'
       - name: 署名の準備
         if: steps.version.outputs.new == 'true'
         env:
