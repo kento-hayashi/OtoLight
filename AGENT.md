@@ -89,11 +89,13 @@ Macで再生中の音に合わせて、SwitchBotのライトをBluetoothで光�
 
 `main` に新しい版が入ると、友達のアプリに「新しいバージョンが入手できます」と出て、押せば入れ替わる。配り方は README.md の「新しい版を配る」。
 
-- 流れ: `release.yml` → `build.sh` → `Packaging/sign.sh` → `Packaging/appcast.sh` → GitHub Releases。アプリは最新のReleaseにある `appcast.xml` を読む。
+- 流れ: `release.yml` → `build.sh` → `Packaging/sign.sh` → `Packaging/appcast.sh` → `Packaging/publish.sh` → 公開の `OtoLight-releases`（GitHub Pages）。アプリはそこの `appcast.xml` を読む。
+- ソースのリポジトリは非公開。非公開リポジトリのReleasesはログインなしで読めないので、更新ファイルだけを分けて置く。
+- **ソースの公開（GPL）は本人が別の方法で行う。** 配る版と同じソースを、配布と同時に手に入るようにする。公開場所が決まったら説明書に書く。
 - 更新ファイルとお知らせの両方に署名が要る設定にしてある（`SURequireSignedFeed`）。1バイトでも変わると更新されない。
 - **秘密鍵をなくすと、配ったアプリは自動更新できなくなる。** 元の鍵は本人のMacのキーチェーン（アカウント名 `app.otolight`）、写しはGitHubのSecretsにある。Claudeは値を見ない。
 - 証明書（`SIGN_CERTIFICATE`）を作り直すと、友達はmacOSの許可を取り直すことになる。更新自体はできる。
-- リポジトリの名前や持ち主を変えるときは、先に `SUFeedURL` を変えた版を配る。
+- 配布用リポジトリの名前や持ち主を変えるときは、先に `SUFeedURL` を変えた版を配る。
 - 0.7.0までの版には更新の仕組みがない。0.8.0だけは手で入れ替えてもらう。
 - 初めて開くときの「このまま開く」をなくすには、Apple Developer Program（有料）の署名と公証が要る。
 - 確認済み（2026-12-23、手元の試験用の配信）: 0.7.9→0.8.0の入れ替えと再起動、動作中は右上のボタンだけになること、改ざんしたファイルとお知らせの拒否。GitHub上での自動ビルドは未確認。

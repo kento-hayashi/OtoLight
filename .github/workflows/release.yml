@@ -1,33 +1,31 @@
 # mainに新しい版が入ったら、テストしてから配布する。友達のアプリには更新のお知らせが出る。
 # 版は Packaging/Info.plist の CFBundleShortVersionString。すでに配った版なら、テストだけ行う。
+# このリポジトリは非公開なので、更新ファイルは公開の <名前>-releases に置く（GitHub Pages）。
 name: release
 
 on:
   push:
     branches: [main]
-  pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
 
 jobs:
-  test:
+  release:
     runs-on: macos-26
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      new: ${{ steps.version.outputs.new }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: 新しい版かを調べる
+        id: version
         run: |
           version=$(plutil -extract CFBundleShortVersionString raw Packaging/Info.plist)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --silent 2>/dev/null; then
             echo "new=false" >> "$GITHUB_OUTPUT"
             echo "::notice::$version は配布済みです。配るには Packaging/Info.plist の版を上げてください"
@@ -35,19 +33,8 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
       - run: swift test --parallel
-
-  release:
-    needs: test
-    if: github.event_name == 'push' && needs.test.outputs.new == 'true'
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    env:
-      TAG: v${{ needs.test.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: 署名の準備
+        if: steps.version.outputs.new == 'true'
         env:
           SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
           SIGN_CERTIFICATE_PASSWORD: ${{ secrets.SIGN_CERTIFICATE_PASSWORD }}
@@ -65,14 +52,26 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
           echo "SIGN_IDENTITY=OtoLight" >> "$GITHUB_ENV"
-      - run: ./build.sh
+      - if: steps.version.outputs.new == 'true'
+        run: ./build.sh
       - name: 更新のお知らせを作る
+        if: steps.version.outputs.new == 'true'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: printf '%s' "$SPARKLE_PRIVATE_KEY" | Packaging/appcast.sh dist "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"
-      - name: 公開
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "OtoLight ${TAG#v}" --notes-file dist/feed/OtoLight-update.md --latest \
-            dist/OtoLight.zip dist/feed/OtoLight-update.zip dist/feed/appcast.xml
+          feed=$(plutil -extract SUFeedURL raw Packaging/Info.plist)
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | Packaging/appcast.sh dist "${feed%appcast.xml}"
+      - name: 配布
+        if: steps.version.outputs.new == 'true'
+        env:
+          RELEASES_DEPLOY_KEY: ${{ secrets.RELEASES_DEPLOY_KEY }}
+        run: |
+          key=$RUNNER_TEMP/deploy hosts=$RUNNER_TEMP/known_hosts
+          (umask 077; printf '%s\n' "$RELEASES_DEPLOY_KEY" > "$key")
+          gh api meta --jq '.ssh_keys[] | "github.com \(.)"' > "$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts"
+          Packaging/publish.sh dist "git@github.com:$GITHUB_REPOSITORY-releases.git"
+          rm "$key"
+      - name: 配った版の記録
+        if: steps.version.outputs.new == 'true'
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "OtoLight ${TAG#v}" --notes-file "dist/feed/OtoLight-${TAG#v}.md" dist/OtoLight.zip

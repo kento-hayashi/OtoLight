@@ -12,8 +12,9 @@ notes=$(awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md)
 
 feed=$out/feed
 rm -rf "${out:?}/feed"; mkdir -p "$feed"
-cp "$out/OtoLight-update.zip" "$feed/"
-print -r -- "$notes" > "$feed/OtoLight-update.md"
+# 前の版のファイルが途中に残っていても混ざらないよう、名前に版を入れる
+cp "$out/OtoLight-update.zip" "$feed/OtoLight-$version.zip"
+print -r -- "$notes" > "$feed/OtoLight-$version.md"
 tools=(.build/artifacts/sparkle/Sparkle/bin .build/*/artifacts/sparkle/Sparkle/bin(N))
 for t in $tools; do [[ -x $t/generate_appcast ]] && break; done
 "$t/generate_appcast" --ed-key-file - --embed-release-notes --maximum-deltas 0 --download-url-prefix "$url" "$feed"
