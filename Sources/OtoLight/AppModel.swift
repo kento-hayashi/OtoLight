@@ -18,6 +18,8 @@ private final class Pipeline: @unchecked Sendable {
     private var barShift = 0.0
     private var heard = false
     private var output: (Int, LampState.RGB?) = (0, nil)
+    private var detector = SectionDetector()
+    private var tempo: Double?
 
     func configure(_ settings: LevelSettings, range: ClosedRange<Double>, coloring: Coloring, club: ClubPattern?) {
         lock.withLock {
@@ -47,6 +49,7 @@ private final class Pipeline: @unchecked Sendable {
             analyzer = LevelAnalyzer()
             analyzer.settings = settings
             heard = false
+            detector = SectionDetector()
             lastCallback = ProcessInfo.processInfo.systemUptime
         }
     }
@@ -59,13 +62,16 @@ private final class Pipeline: @unchecked Sendable {
     /// 拍が届いていなければ、音に合わせた値を返す。
     func clubFrame(_ beat: Beat?, lamp: Int, of count: Int, at time: Double) -> (Int, LampState.RGB?) {
         lock.withLock {
+            tempo = beat?.tempo
             guard let beat, let club else { return output }
-            let dark = Int((100 * range.lowerBound).rounded())
             // 曲を止めてもLinkの拍は進み続けるので、音が消えたら光も止める
             let idle = max(analyzer.silence, ProcessInfo.processInfo.systemUptime - lastCallback)
-            let frame = club.frame(position: beat.position(at: time + club.advance) + barShift, lamp: lamp, of: count)
-            let isLit = frame.isLit && !(heard && idle > 1)
-            return (isLit ? Int((100 * range.upperBound).rounded()) : dark, frame.hue.map { .init(hue: $0) })
+            let time = time + club.advance
+            let light = club.light(
+                position: beat.position(at: time) + barShift, tempo: beat.tempo, lamp: lamp, of: count,
+                section: detector.section, elapsed: max(0, (time - detector.since) * beat.tempo / 60))
+            let level = heard && idle > 1 ? 0 : light.level
+            return (Int((100 * (range.lowerBound + (range.upperBound - range.lowerBound) * level)).rounded()), light.color)
         }
     }
 
@@ -77,10 +83,17 @@ private final class Pipeline: @unchecked Sendable {
             let raw = analyzer.raw
             span = min(span?.lowerBound ?? raw, raw)...max(span?.upperBound ?? raw, raw)
             if analyzer.silence == 0 { heard = true }
+            if club != nil {
+                // 曲を止めて次をかけたときに、ドロップと間違えない
+                if analyzer.silence > 1 { detector = SectionDetector() }
+                detector.process(bands: analyzer.bandLevels, duration: Double(samples.count) / rate, at: lastCallback, tempo: tempo)
+            }
             output = (Int((100 * (range.lowerBound + (range.upperBound - range.lowerBound) * level)).rounded()), color)
             return club == nil ? output : nil
         }
     }
+
+    var section: SongSection { lock.withLock { detector.section } }
 
     func takeReading() -> Reading {
         lock.withLock {
@@ -107,8 +120,12 @@ private final class Pipeline: @unchecked Sendable {
 @MainActor final class Glow: ObservableObject {
     @Published var brightness = 0.0
     @Published var color: LampState.RGB?
-    /// クラブモードで、ランプごとに違う明るさ
-    @Published var each: [UUID: Double] = [:]
+    struct Shine: Equatable {
+        var brightness: Double
+        var color: LampState.RGB?
+    }
+    /// 拍に合わせているときの、ランプごとの光
+    @Published var each: [UUID: Shine] = [:]
 }
 
 /// DJソフトから届いている拍。
@@ -116,6 +133,7 @@ private final class Pipeline: @unchecked Sendable {
     @Published var tempo: Double?
     /// 小節の中の何拍目か（0〜3）
     @Published var count = 0
+    @Published var section = SongSection.groove
 }
 
 @MainActor final class Meter: ObservableObject {
@@ -153,6 +171,8 @@ struct Preferences: Codable, Equatable {
     var club = ClubPattern()
     /// 音を取り込む機器。nilならMacの全部の音
     var source: AudioOutput?
+    /// 命令が届いてから光るまでの遅れ（秒）。目で合わせた値をランプ（MAC）ごとに覚える
+    var delays: [String: Double] = [:]
     var method = LevelMethod.change
     var coloring = Coloring.keep
     /// 光らせる範囲を手で決める
@@ -180,6 +200,7 @@ extension Preferences {
         if gains.count != Bands.centers.count { gains = Band.all.gains }
         read(.isClub, &isClub)
         read(.club, &club)
+        read(.delays, &delays)
         source = try? c.decode(AudioOutput.self, forKey: .source)
         read(.method, &method)
         read(.isManual, &isManual)
@@ -227,6 +248,16 @@ struct Reading: Equatable {
 
 enum Drive { case sound, club, test }
 
+/// 遅れを目で合わせるときの、画面とランプに共通の点滅。1秒に1回光る。
+enum Metronome {
+    static let lit = 0.15
+
+    /// 一番近い「光る瞬間」からの秒数（-0.5〜0.5）
+    static func offset(at time: Double) -> Double { time - time.rounded() }
+
+    static func isLit(at time: Double) -> Bool { (0..<lit).contains(offset(at: time)) }
+}
+
 /// 音を使わず、決まった動きでランプの反応を確かめる。
 struct LampTest: Equatable {
     var isOn = false
@@ -269,6 +300,11 @@ struct LampTest: Equatable {
         }
     }
     @Published private(set) var outputs: [AudioOutput] = []
+    /// 遅れを合わせているランプ（MAC）
+    @Published private(set) var calibrating: String?
+    private var startedToCalibrate = false
+    /// 見た目の確認用。本物の音やDJソフトにつながない
+    private var isPreview = false
     private var testStart = 0.0
     let glow = Glow()
     let meter = Meter()
@@ -300,6 +336,7 @@ struct LampTest: Equatable {
     /// 見た目の確認用に、決まった状態で作る。
     convenience init(previewLamps: [Lamp], bluetooth: LampCenter.Availability = .ready, running: Bool = false, silent: Bool = false, brightness: Double = 0) {
         self.init(directory: FileManager.default.temporaryDirectory.appendingPathComponent("OtoLightPreview"))
+        isPreview = true
         preferences = Preferences()
         lamps = previewLamps
         self.bluetooth = bluetooth
@@ -356,6 +393,28 @@ struct LampTest: Equatable {
         }
     }
 
+    /// 選んだランプだけを点滅させ、遅れを合わせられるようにする。nilで終わる。
+    func calibrate(_ mac: String?) {
+        guard mac != calibrating else { return }
+        let wasRunning = isRunning
+        calibrating = mac
+        if mac == nil {
+            if startedToCalibrate { stop() } else { switchSource() }
+            startedToCalibrate = false
+        } else if wasRunning {
+            switchSource()
+        } else {
+            startedToCalibrate = true
+            start()
+        }
+    }
+
+    var calibratable: [Lamp] { usable }
+
+    func adjustDelay(_ mac: String, by seconds: Double) {
+        preferences.delays[mac] = min(0.6, max(-0.3, (preferences.delays[mac] ?? 0) + seconds))
+    }
+
     func markBar() {
         if let beat = beatLink.beat { pipeline.markBar(beat, at: ProcessInfo.processInfo.systemUptime) }
     }
@@ -379,7 +438,7 @@ struct LampTest: Equatable {
 
     /// 連動したまま、動かし方や音の機器を切り替える。
     private func switchSource() {
-        guard isRunning else { return }
+        guard isRunning, !isPreview else { return }
         audioError = nil
         stopSource()
         if !startSource() { stop() }
@@ -388,10 +447,16 @@ struct LampTest: Equatable {
     private func startSource() -> Bool {
         pipeline.reset()
         testStart = ProcessInfo.processInfo.systemUptime
+        if let calibrating {
+            center.follow { spot, time in
+                (spot.mac == calibrating && Metronome.isLit(at: time) ? 100 : 1, .init(hue: 0, white: 1))
+            }
+            return true
+        }
         if drive == .club {
             beatLink.start()
-            center.follow { [pipeline, beatLink] lamp, count, time in
-                pipeline.clubFrame(beatLink.beat, lamp: lamp, of: count, at: time)
+            center.follow { [pipeline, beatLink] spot, time in
+                pipeline.clubFrame(beatLink.beat, lamp: spot.index, of: spot.count, at: time)
             }
         }
         if drive != .test {
@@ -408,6 +473,8 @@ struct LampTest: Equatable {
         center.follow(nil)
         beatLink.stop()
         isSilent = false
+        glow.brightness = 0
+        glow.color = nil
         glow.each = [:]
         beats.tempo = nil
     }
@@ -427,6 +494,8 @@ struct LampTest: Equatable {
         }
         isRunning = false
         isStopping = true
+        calibrating = nil
+        startedToCalibrate = false
         timer?.invalidate()
         timer = nil
         stopSource()
@@ -446,6 +515,7 @@ struct LampTest: Equatable {
     }
 
     private func tick() {
+        guard calibrating == nil else { return }
         if test.isOn {
             let time = ProcessInfo.processInfo.systemUptime - testStart
             let value = test.brightness(at: time, dark: preferences.darkest, bright: preferences.brightest)
@@ -491,18 +561,19 @@ struct LampTest: Equatable {
         let position = Int(pipeline.shifted(beat, at: time).rounded(.down))
         let count = ((position % 4) + 4) % 4
         if beats.count != count { beats.count = count }
+        if beats.section != pipeline.section { beats.section = pipeline.section }
         let running = lamps.filter { $0.phase == .running }
-        var each: [UUID: Double] = [:]
+        var each: [UUID: Glow.Shine] = [:]
         for (i, lamp) in running.enumerated() {
             let (percent, color) = pipeline.clubFrame(beat, lamp: i, of: running.count, at: time)
-            each[lamp.id] = Double(percent) / 100
-            if glow.color != color { glow.color = color }
+            each[lamp.id] = .init(brightness: Double(percent) / 100, color: color)
         }
         if glow.each != each { glow.each = each }
     }
 
     private func apply(save: Bool) {
         // なだらかに変わる「明るさ」だけの命令では、拍がぼやける
+        center.setDelays(preferences.delays)
         center.setStyle(drive == .club ? .levelAndColor : style)
         var settings = LevelSettings()
         settings.gains = preferences.gains

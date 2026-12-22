@@ -18,7 +18,7 @@ swift test --parallel            # 擬似ランプを使ったテスト
 
 - `SystemAudio`: Core Audioのプロセスタップで再生音を受け取る（マイクは使わない）
 - `BeatLink`: DJソフトからAbleton LinkでBPMと拍を受け取る（`Vendor/README.md` に変更点）。`ClubPattern` が光り方を決める
-- `FakeDJ`: テスト用の擬似djay。`swift run FakeDJ 128` で起動し、数字を入力するとテンポが変わる
+- `FakeDJ`: テスト用の擬似djay。`OTOLIGHT_LINK_PORT=20909 swift run FakeDJ 128` で起動し、数字を入力するとテンポが変わる。番号の指定は必須（本物のdjayのテンポを変えないため）。OtoLightも同じ番号を付けて起動するとつながる
 - `LevelAnalyzer`: 直近の強弱を0〜1に引き伸ばす。市販の曲は音量差が5dBほどしかなく、そのままでは明るいまま変わらない。元の値（dB）から切り出す範囲は手動でも決められる
 - `LampLink`: 暗号化した明るさの命令を送る。CTR方式のランプには同時に2つまで送る（実機で1つだと毎秒8〜9回、2つで13〜16回）
 - 明るさだけの命令（0x14）はランプがゆっくり変化させる。明るさ＋色の命令（0x12）はすぐ切り替わるので、こちらを標準にした

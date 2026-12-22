@@ -38,9 +38,11 @@ import XCTest
         club.preferences.isClub = true
         club.beats.tempo = 128
         club.beats.count = 2
-        club.glow.each = [lamps[0].id: 1, lamps[1].id: 0.05]
+        club.glow.each = [lamps[0].id: .init(brightness: 1, color: .init(hue: 0.9)), lamps[1].id: .init(brightness: 0.3, color: .init(hue: 0.55))]
+        club.beats.section = .buildup
         let waiting = AppModel(previewLamps: lamps, running: true, brightness: 0.5)
         waiting.preferences.isClub = true
+        waiting.preferences.club.kind = .fade
         var tuned = Preferences()
         tuned.gains = [6, 0, -6, -12, -24, -24, 3, 0]
         tuned.isManual = true
@@ -57,6 +59,7 @@ import XCTest
             ("running", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, brightness: 0.85)))),
             ("silent", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, silent: true, brightness: 0.05)))),
             ("club", AnyView(ContentView(model: club))),
+            ("timing", AnyView(TimingSheet(model: club, lamp: lamps[0].mac, time: 1000.08))),
             ("waiting", AnyView(ContentView(model: waiting))),
             ("testing", AnyView(ContentView(model: testing))),
             ("tuning", AnyView(TuningPanel(preferences: .constant(tuned), meter: meter).frame(width: 620))),

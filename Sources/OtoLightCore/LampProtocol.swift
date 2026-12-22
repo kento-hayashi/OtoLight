@@ -94,11 +94,12 @@ public struct LampState: Equatable, Sendable {
 
         public init(r: UInt8, g: UInt8, b: UInt8) { (self.r, self.g, self.b) = (r, g, b) }
 
-        /// 一番鮮やかな色。
-        public init(hue: Double) {
+        /// 一番鮮やかな色。`white` を1に近づけるほど白くなる。
+        public init(hue: Double, white: Double = 0) {
             func channel(_ shift: Double) -> UInt8 {
                 let x = (hue + shift).truncatingRemainder(dividingBy: 1) * 6
-                return UInt8((255 * min(1, max(0, abs(x - 3) - 1))).rounded())
+                let pure = min(1, max(0, abs(x - 3) - 1))
+                return UInt8((255 * (pure + (1 - pure) * white)).rounded())
             }
             self.init(r: channel(0), g: channel(2.0 / 3), b: channel(1.0 / 3))
         }

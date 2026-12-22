@@ -3,10 +3,16 @@
 #include <ableton/Link.hpp>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 
 int main(int argc, char **argv) {
+  // 本物のDJソフトと同じ通信に入ると、その場のテンポを変えてしまう
+  if (!std::getenv("OTOLIGHT_LINK_PORT")) {
+    std::fputs("本物のdjayに影響しないよう、OTOLIGHT_LINK_PORT=20909 のように別の番号を指定してください。\n", stderr);
+    return 1;
+  }
   ableton::Link link(argc > 1 ? std::stod(argv[1]) : 128);
   link.enable(true);
   std::atomic<bool> running{true};

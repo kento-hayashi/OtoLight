@@ -23,6 +23,8 @@ public final class LampLink {
     public struct Stats: Equatable, Sendable {
         public var updatesPerSecond = 0.0
         public var roundTrip = 0.0  // 秒
+        /// 命令がランプに届くまでの見込み（秒）。まだ測れていなければ nil
+        public var latency: Double?
         /// 最後にランプへ送った明るさ（%）
         public var brightness: Int?
         public init() {}
@@ -74,6 +76,7 @@ public final class LampLink {
     var latency: Double { roundTrip / 2 }
     private var generation = 0
     private(set) var retries = 0
+    private var rejections = 0
     /// こちらから切断したときの通知を、接続切れと数えないための印
     private var isOpen = false
     private var pumpScheduled = false
@@ -96,6 +99,7 @@ public final class LampLink {
         guard !wanted else { return }
         wanted = true
         retries = 0
+        rejections = 0
         connect()
     }
 
@@ -185,6 +189,13 @@ public final class LampLink {
         }
     }
 
+    /// 正しいキーでも、通信が乱れると一度だけ断られることがある（実機で確認）。
+    /// 前に成功していればつなぎ直し、初めてなら2回続けて断られたときだけキー違いとみなす。
+    private func reject() {
+        rejections += 1
+        if original != nil || rejections < 2 { retry("ランプに断られました") } else { fail(.badKey) }
+    }
+
     private func fail(_ phase: Phase) {
         Self.log.error("\(self.label, privacy: .public): gave up: \(String(describing: phase), privacy: .public)")
         wanted = false
@@ -222,14 +233,14 @@ public final class LampLink {
             cipher = try LampCipher(key: key, handshakeResponse: response)
         } catch {
             Self.log.error("\(self.label, privacy: .public): handshake status=\(response.first ?? 0) length=\(response.count)")
-            fail(.badKey)
+            reject()
             return
         }
         request(LampCommand.readState) { [weak self] reply, _ in
             guard let self else { return }
             guard let state = LampState(response: reply) else {
                 Self.log.error("\(self.label, privacy: .public): state status=\(reply.first ?? 0) length=\(reply.count)")
-                self.fail(.badKey)
+                self.reject()
                 return
             }
             // 再接続のときは、最初に覚えた「元の明るさ」を上書きしない
@@ -241,6 +252,7 @@ public final class LampLink {
 
     private func run() {
         retries = 0
+        rejections = 0
         phase = .running
         pump()
     }
@@ -342,6 +354,7 @@ public final class LampLink {
         guard elapsed >= 1 else { return }
         stats.updatesPerSecond = Double(windowCount) / elapsed
         stats.roundTrip = windowRoundTrip / Double(windowCount)
+        stats.latency = latency
         Self.log.info("\(self.label, privacy: .public): \(self.stats.updatesPerSecond, format: .fixed(precision: 1)) updates/s, \(self.stats.roundTrip * 1000, format: .fixed(precision: 0)) ms, brightness \(self.windowLevels?.lowerBound ?? 0)-\(self.windowLevels?.upperBound ?? 0)%, skipped \(self.skipped)")
         windowLevels = nil
         skipped = 0

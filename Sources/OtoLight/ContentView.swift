@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var model: AppModel
     @State private var showsLogin = false
+    @State private var showsTiming = false
     @AppStorage("showsTuning") private var showsTuning = false
 
     var body: some View {
@@ -16,6 +17,7 @@ struct ContentView: View {
         }
         .background { Backdrop() }
         .sheet(isPresented: $showsLogin) { LoginSheet(model: model) }
+        .sheet(isPresented: $showsTiming) { TimingSheet(model: model) }
     }
 
     private var main: some View {
@@ -24,7 +26,7 @@ struct ContentView: View {
             // お知らせの有無でウィンドウの大きさが変わらないよう、場所を空けておく
             ZStack { message }.frame(maxWidth: .infinity).frame(height: 52).padding(.horizontal, 24)
             startButton.padding(.bottom, 20)
-            SettingsPanel(model: model, preferences: $model.preferences, test: $model.test, style: $model.style)
+            SettingsPanel(model: model, preferences: $model.preferences, test: $model.test, style: $model.style, showsTiming: $showsTiming)
                 .padding(.horizontal, 20).padding(.bottom, 20)
         }
         .frame(width: 460)
@@ -123,6 +125,25 @@ struct ContentView: View {
     }
 }
 
+private extension SongSection {
+    var name: String {
+        switch self {
+        case .groove: "通常"
+        case .breakdown: "ブレイク"
+        case .buildup: "ビルドアップ"
+        case .drop: "ドロップ"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .groove: .gray
+        case .breakdown: .blue
+        case .buildup: .orange
+        case .drop: .red
+        }
+    }
+}
+
 /// DJソフトとのつながりと、今の拍。
 private struct BeatNotice: View {
     @ObservedObject var beats: BeatMeter
@@ -132,6 +153,9 @@ private struct BeatNotice: View {
         if let tempo = beats.tempo {
             HStack(spacing: 14) {
                 Text(String(format: "%.1f BPM", tempo)).font(.title3.weight(.medium)).monospacedDigit()
+                Text(beats.section.name).font(.callout.weight(.medium))
+                    .frame(width: 88).padding(.vertical, 4)
+                    .background(beats.section.tint.opacity(0.22), in: Capsule())
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { i in
                         Circle().fill(i == beats.count ? Color.accentColor : Color.primary.opacity(0.15)).frame(width: 10, height: 10)
@@ -154,7 +178,7 @@ private struct LampButton: View {
     private var included: Bool { model.isIncluded(lamp) }
 
     private var color: Color {
-        guard let c = (lamp.phase == .running ? glow.color : nil) ?? lamp.color else { return Color(red: 1, green: 0.78, blue: 0.45) }
+        guard let c = (lamp.phase == .running ? glow.each[lamp.id]?.color ?? glow.color : nil) ?? lamp.color else { return Color(red: 1, green: 0.78, blue: 0.45) }
         return Color(red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
     }
 
@@ -178,7 +202,7 @@ private struct LampButton: View {
     var body: some View {
         Button { model.toggle(lamp) } label: {
             VStack(spacing: 4) {
-                LampFigure(model: lamp.model, brightness: lamp.phase == .running ? glow.each[lamp.id] ?? glow.brightness : 0, color: color)
+                LampFigure(model: lamp.model, brightness: lamp.phase == .running ? glow.each[lamp.id]?.brightness ?? glow.brightness : 0, color: color)
                     .frame(width: 180, height: 176, alignment: .bottom)
                     .padding(.bottom, 14)
                 // 同じ機種が複数あるときだけ、見分けるための番号を付ける
@@ -200,12 +224,13 @@ private struct SettingsPanel: View {
     @Binding var preferences: Preferences
     @Binding var test: LampTest
     @Binding var style: LampStyle
+    @Binding var showsTiming: Bool
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 14) {
             choice("動かし方", selection: $model.drive) {
-                Text("音").tag(Drive.sound)
-                Text("クラブ").tag(Drive.club)
+                Text("音量").tag(Drive.sound)
+                Text("Ableton Link").tag(Drive.club)
                 Text("テスト").tag(Drive.test)
             }
             if model.drive == .club { clubChoices } else {
@@ -252,7 +277,16 @@ private struct SettingsPanel: View {
             if test.isOn, test.blinks {
                 slider("点滅の速さ", value: $test.hertz, in: 0.2...8, label: String(format: "%.1f回/秒", test.hertz))
             } else if model.drive == .club {
-                slider("光のタイミング", value: $preferences.club.advance, in: -0.25...0.25, label: timing)
+                slider("音とのずれ", value: $preferences.club.advance, in: -0.25...0.25, label: timing)
+                GridRow {
+                    Text("ランプの遅れ")
+                    HStack {
+                        Text(delays).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                        Spacer()
+                        Button("目で合わせる") { showsTiming = true }.glassButton().controlSize(.small)
+                            .disabled(!model.canStart && !model.isRunning)
+                    }
+                }
             } else if !test.isOn {
             slider("小さい音への反応", value: $preferences.sensitivity, in: 0...1, label: percent(preferences.sensitivity))
             slider("光の余韻", value: $preferences.release, in: 0.03...0.8, label: String(format: "%.2f秒", preferences.release))
@@ -267,15 +301,35 @@ private struct SettingsPanel: View {
         return ms == 0 ? "0ミリ秒" : "\(abs(ms))ms\(ms > 0 ? "早く" : "遅く")"
     }
 
+    /// 通信の遅れは、動かしている間しか分からない
+    private var delays: String {
+        let lamps = model.calibratable
+        guard lamps.contains(where: { preferences.delays[$0.mac] != nil || $0.stats.latency != nil }) else { return "自動" }
+        return lamps.map { "\(Int((((preferences.delays[$0.mac] ?? 0) + ($0.stats.latency ?? 0.05)) * 1000).rounded()))" }.joined(separator: "・") + "ミリ秒"
+    }
+
     @ViewBuilder private var clubChoices: some View {
-        choice("光り方", selection: $preferences.club.lights) {
-            Text("一斉").tag(ClubPattern.Lights.together)
-            Text("交互").tag(ClubPattern.Lights.alternate)
+        GridRow(alignment: .top) {
+            Text("光り方").padding(.top, 5)
+            VStack(alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                    ForEach(ClubPattern.Kind.allCases, id: \.self) { kind in
+                        KindButton(kind: kind, isOn: preferences.club.kind == kind) { preferences.club.kind = kind }
+                    }
+                }
+                Text(preferences.club.kind.explanation).font(.caption).foregroundStyle(.secondary)
+            }
         }
-        choice("点滅", selection: $preferences.club.flashes) {
-            Text("2拍に1回").tag(0.5)
-            Text("1拍に1回").tag(1.0)
-            Text("1拍に2回").tag(2.0)
+        if [.flash, .fade].contains(preferences.club.kind) {
+            choice("2台の動き", selection: $preferences.club.lights) {
+                Text("一斉").tag(ClubPattern.Lights.together)
+                Text("交互").tag(ClubPattern.Lights.alternate)
+            }
+            choice("速さ", selection: $preferences.club.flashes) {
+                Text("2拍に1回").tag(0.5)
+                Text("1拍に1回").tag(1.0)
+                Text("1拍に2回").tag(2.0)
+            }
         }
         choice("色", selection: $preferences.club.colors) {
             Text("そのまま").tag(ClubPattern.Colors.keep)
@@ -316,6 +370,48 @@ private struct SettingsPanel: View {
     }
 
     private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+}
+
+private extension ClubPattern.Kind {
+    var name: String {
+        switch self {
+        case .auto: "おまかせ"
+        case .flash: "点滅"
+        case .fade: "余韻"
+        case .rhythm: "はねる"
+        case .duet: "かけあい"
+        case .wave: "ゆらぎ"
+        case .rainbow: "色めぐり"
+        }
+    }
+    var explanation: String {
+        switch self {
+        case .auto: "ブレイクやドロップを聞き分けて、光り方を変えます"
+        case .flash: "拍の頭でパッと光って消えます"
+        case .fade: "拍の頭で光り、すっと消えます"
+        case .rhythm: "3・3・2のリズムで、ランプを移りながら光ります"
+        case .duet: "2拍ずつ、ランプが順番にたたみかけます"
+        case .wave: "ランプの間を、光がゆっくり行き来します"
+        case .rainbow: "光ったまま、色が流れます"
+        }
+    }
+}
+
+private struct KindButton: View {
+    let kind: ClubPattern.Kind
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(kind.name).font(.callout.weight(isOn ? .semibold : .regular)).lineLimit(1)
+                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                .background(isOn ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
 }
 
 struct LoginSheet: View {
