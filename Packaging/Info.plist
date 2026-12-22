@@ -15,7 +15,7 @@
 <key>NSBluetoothAlwaysUsageDescription</key><string>近くのSwitchBotライトを探し、明るさを変えるために使います。</string>
 <key>NSAudioCaptureUsageDescription</key><string>Macで再生中の音に合わせて明るさを変えるために使います。音は録音も送信もしません。</string>
 <key>NSLocalNetworkUsageDescription</key><string>djayなどのDJソフトから、曲のテンポと拍を受け取るために使います。</string>
-<key>SUFeedURL</key><string>https://kento-hayashi.github.io/OtoLight-releases/appcast.xml</string>
+<key>SUFeedURL</key><string>https://github.com/kento-hayashi/OtoLight/releases/latest/download/appcast.xml</string>
 <key>SUEnableAutomaticChecks</key><true/>
 <key>SUScheduledCheckInterval</key><integer>3600</integer>
 <key>SUAllowsAutomaticUpdates</key><false/>

@@ -21,9 +21,9 @@ swift test --parallel            # 擬似ランプを使ったテスト
 1. `Packaging/Info.plist` の `CFBundleShortVersionString` を上げ、`CHANGELOG.md` の一番上に同じ版の説明を足す
 2. `main` にマージしてpushする
 
-あとは `.github/workflows/release.yml` がテスト・ビルド・署名をして、更新ファイルを公開の `OtoLight-releases` リポジトリに置く（GitHub Pages）。このリポジトリは非公開のままでよい。初めて渡す人には、そこの `OtoLight.zip` を渡す。友達のアプリは、起動時と1時間ごとに新しい版を探す。テストが落ちたときと、版を上げていないときは配らない。
+あとは `.github/workflows/release.yml` がテスト・ビルド・署名をして、[Releases](https://github.com/kento-hayashi/OtoLight/releases/latest)に出す。初めて渡す人には、そこの `OtoLight.zip` を渡す。友達のアプリは、起動時と1時間ごとに新しい版を探す。テストが落ちたときと、版を上げていないときは配らない。
 
-最初の1度だけ、リポジトリの持ち主が準備する。先に公開の `OtoLight-releases` を作り、Pagesを有効にしておく。次のコマンドが鍵と証明書を作り、GitHubのSecretsに登録する（値は画面に出ない）:
+最初の1度だけ、リポジトリの持ち主が準備する。次のコマンドが鍵と証明書を作り、GitHubのSecretsに登録する（値は画面に出ない）:
 
 ```bash
 Packaging/setup-release.sh
@@ -44,3 +44,8 @@ Packaging/setup-release.sh
 - `SwitchBotAccount`: ランプの暗号キーを取得する。非公開のAPIなので、SwitchBot側の変更で動かなくなることがある
 
 通信手順は [pySwitchbot](https://github.com/sblibs/pySwitchbot)（MIT License）を参考にした。
+
+## ライセンス
+
+GPLv2以降（[LICENSE](LICENSE)）。Ableton Link（GPLv2以降）を組み込んでいるため。
+同梱しているもののライセンス: Ableton Link（GPLv2以降）、Asio（Boost Software License 1.0）、Sparkle（MIT）。

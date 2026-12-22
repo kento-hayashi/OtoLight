@@ -66,3 +66,6 @@ SwitchBot社の公式アプリではありません。非公開の通信手順�
 通信手順は pySwitchbot（MIT License）を参考にしました。
 DJソフトとの連携に Ableton Link（GPLv2以降）を使っています。
 アプリの更新に Sparkle（MIT License）を使っています。
+
+このアプリもGPLv2以降で公開しています。ソースコード:
+https://github.com/kento-hayashi/OtoLight

@@ -6,9 +6,7 @@ umask 077
 cd "${0:A:h}/.."
 
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-releases=${repo}-releases  # 更新ファイルだけを置く、公開のリポジトリ
-gh repo view "$releases" --json name > /dev/null
-echo "登録先: $repo（配布は $releases）"
+echo "登録先: $repo"
 have=$(gh secret list --repo "$repo" --json name --jq '.[].name')
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -47,13 +45,6 @@ CNF
   /usr/bin/openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/cert.p12" -passout "file:$tmp/password"
   gh secret set SIGN_CERTIFICATE_PASSWORD --repo "$repo" < "$tmp/password"
   base64 -i "$tmp/cert.p12" | gh secret set SIGN_CERTIFICATE --repo "$repo"
-fi
-
-# 3. 配布用リポジトリにだけ書き込める鍵
-if ! grep -qx RELEASES_DEPLOY_KEY <<< "$have"; then
-  ssh-keygen -q -t ed25519 -N "" -C "OtoLight release" -f "$tmp/deploy"
-  gh repo deploy-key add "$tmp/deploy.pub" --repo "$releases" --title "OtoLight release" --allow-write
-  gh secret set RELEASES_DEPLOY_KEY --repo "$repo" < "$tmp/deploy"
 fi
 
 echo "準備できました。Packaging/update-public-key.txt をコミットしてください。"

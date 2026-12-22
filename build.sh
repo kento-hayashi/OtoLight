@@ -39,6 +39,7 @@ if [[ -f Packaging/update-public-key.txt ]]; then
 else
   echo "注意: 公開鍵がないので、自動更新は動きません（Packaging/setup-release.sh）"
 fi
+cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 cp Packaging/pySwitchbot-LICENSE.txt "$app/Contents/Resources/"
 cp Vendor/link/LICENSE.md "$app/Contents/Resources/AbletonLink-LICENSE.md"
 cp Vendor/link/GNU-GPL-v2.0.md "$app/Contents/Resources/"

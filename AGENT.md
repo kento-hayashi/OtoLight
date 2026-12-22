@@ -41,7 +41,7 @@ Macで再生中の音に合わせて、SwitchBotのライトをBluetoothで光�
    - djayのMac版は[公式に対応](https://help.algoriddim.com/user-manual/djay-pro-mac/mixing/mixing-basics/ableton-link)。Linkを有効にし、曲を再生してSYNCを点けておく必要がある。
    - Linkで分かるのはBPMと拍の位置だけ。ドロップなどの展開は分からないので、音からの検出も要る。
    - djayのフォーラムには、つないだ相手と拍がずれるという報告もある。手で合わせるボタンは残す。
-   - ライセンスは[GPLv2以降か、Abletonとの個別契約](https://github.com/Ableton/link)。GPLで使うなら、配るアプリのソースも公開する。
+   - ライセンスは[GPLv2以降か、Abletonとの個別契約](https://github.com/Ableton/link)。GPLで使うので、ソースも公開している。
 2. **音から取る（Linkが使えないとき）:** Apple純正の `MusicUnderstanding`（macOS 27以降）で、直近6秒を1秒ごとに解析する。結果をそのまま使わず、次のように扱う。
    - キックが鳴っている間の結果だけで時計を合わせる。ブレイク中は合わせ直さず、そのまま進める。
    - キックは常に見張り（音が届くたび、約0.01秒ごと）、戻った1発目で時計とのずれをすぐ直す。
@@ -89,13 +89,12 @@ Macで再生中の音に合わせて、SwitchBotのライトをBluetoothで光�
 
 `main` に新しい版が入ると、友達のアプリに「新しいバージョンが入手できます」と出て、押せば入れ替わる。配り方は README.md の「新しい版を配る」。
 
-- 流れ: `release.yml` → `build.sh` → `Packaging/sign.sh` → `Packaging/appcast.sh` → `Packaging/publish.sh` → 公開の `OtoLight-releases`（GitHub Pages）。アプリはそこの `appcast.xml` を読む。
-- ソースのリポジトリは非公開。非公開リポジトリのReleasesはログインなしで読めないので、更新ファイルだけを分けて置く。
-- **ソースの公開（GPL）は本人が別の方法で行う。** 配る版と同じソースを、配布と同時に手に入るようにする。公開場所が決まったら説明書に書く。
+- 流れ: `release.yml` → `build.sh` → `Packaging/sign.sh` → `Packaging/appcast.sh` → GitHub Releases。アプリは最新のReleaseにある `appcast.xml` を読む。
+- リポジトリは公開（GPLv2以降）。**非公開に戻すと、友達のアプリは更新を取れなくなる**（非公開リポジトリのReleasesはログインなしで読めない）。
 - 更新ファイルとお知らせの両方に署名が要る設定にしてある（`SURequireSignedFeed`）。1バイトでも変わると更新されない。
 - **秘密鍵をなくすと、配ったアプリは自動更新できなくなる。** 元の鍵は本人のMacのキーチェーン（アカウント名 `app.otolight`）、写しはGitHubのSecretsにある。Claudeは値を見ない。
 - 証明書（`SIGN_CERTIFICATE`）を作り直すと、友達はmacOSの許可を取り直すことになる。更新自体はできる。
-- 配布用リポジトリの名前や持ち主を変えるときは、先に `SUFeedURL` を変えた版を配る。
+- リポジトリの名前や持ち主を変えるときは、先に `SUFeedURL` を変えた版を配る。
 - 0.7.0までの版には更新の仕組みがない。0.8.0だけは手で入れ替えてもらう。
 - 初めて開くときの「このまま開く」をなくすには、Apple Developer Program（有料）の署名と公証が要る。
 - 確認済み（2026-12-23、手元の試験用の配信）: 0.7.9→0.8.0の入れ替えと再起動、動作中は右上のボタンだけになること、改ざんしたファイルとお知らせの拒否。GitHub上での自動ビルドは未確認。
