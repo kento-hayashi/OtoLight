@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updates: Updates
     @State private var showsLogin = false
     @State private var showsTiming = false
     @AppStorage("showsTuning") private var showsTuning = false
@@ -23,6 +24,13 @@ struct ContentView: View {
     private var main: some View {
         VStack(spacing: 0) {
             stage.frame(maxWidth: .infinity).frame(height: 268)
+                .overlay(alignment: .topTrailing) {
+                    if let version = updates.waiting {
+                        Button { updates.check() } label: { Label("\(version)に更新", systemImage: "arrow.down.circle") }
+                            .glassButton().controlSize(.small).padding(12)
+                            .help("新しい版があります。押すと変更点を確認できます")
+                    }
+                }
             // お知らせの有無でウィンドウの大きさが変わらないよう、場所を空けておく
             ZStack { message }.frame(maxWidth: .infinity).frame(height: 52).padding(.horizontal, 24)
             startButton.padding(.bottom, 20)

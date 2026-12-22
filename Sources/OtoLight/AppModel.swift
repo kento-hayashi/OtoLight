@@ -345,7 +345,16 @@ struct LampTest: Equatable {
         glow.brightness = brightness
     }
 
-    func activate() { center.activate() }
+    /// `defaults write <アプリのID> preview idle`（または running）で、本物のランプや音に触れずに画面だけ動かせる。
+    static func make() -> AppModel {
+        guard let preview = UserDefaults.standard.string(forKey: "preview") else { return AppModel() }
+        let lamp = Lamp(model: .floorLamp, mac: "A1B2C3D4E5F6", phase: preview == "running" ? .running : .idle)
+        return AppModel(previewLamps: [lamp], running: preview == "running", brightness: 0.8)
+    }
+
+    func activate() {
+        if !isPreview { center.activate() }
+    }
 
     // MARK: ランプ
 

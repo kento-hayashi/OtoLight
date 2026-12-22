@@ -1,0 +1,78 @@
+# mainに新しい版が入ったら、テストしてから配布する。友達のアプリには更新のお知らせが出る。
+# 版は Packaging/Info.plist の CFBundleShortVersionString。すでに配った版なら、テストだけ行う。
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Packaging/Info.plist)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --silent 2>/dev/null; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$version は配布済みです。配るには Packaging/Info.plist の版を上げてください"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: swift test --parallel
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && needs.test.outputs.new == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: v${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 署名の準備
+        env:
+          SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
+          SIGN_CERTIFICATE_PASSWORD: ${{ secrets.SIGN_CERTIFICATE_PASSWORD }}
+        run: |
+          test -f Packaging/update-public-key.txt
+          test -n "$SIGN_CERTIFICATE"
+          keychain=$RUNNER_TEMP/sign.keychain-db
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<< "$SIGN_CERTIFICATE" > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$SIGN_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "SIGN_IDENTITY=OtoLight" >> "$GITHUB_ENV"
+      - run: ./build.sh
+      - name: 更新のお知らせを作る
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: printf '%s' "$SPARKLE_PRIVATE_KEY" | Packaging/appcast.sh dist "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/"
+      - name: 公開
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "OtoLight ${TAG#v}" --notes-file dist/feed/OtoLight-update.md --latest \
+            dist/OtoLight.zip dist/feed/OtoLight-update.zip dist/feed/appcast.xml

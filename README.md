@@ -12,9 +12,28 @@ swift test --parallel            # 擬似ランプを使ったテスト
 
 画面を画像で確認するとき: `OTOLIGHT_SNAPSHOTS=<フォルダ> swift test --filter SnapshotTests`
 
+本物のランプや音に触れずに画面だけ動かすとき: `defaults write app.otolight preview idle`（または `running`）。戻すには `defaults delete app.otolight preview`
+
 動作の記録: `log stream --info --predicate 'subsystem == "app.otolight"'`
 
+## 新しい版を配る
+
+1. `Packaging/Info.plist` の `CFBundleShortVersionString` を上げ、`CHANGELOG.md` の一番上に同じ版の説明を足す
+2. `main` にマージしてpushする
+
+あとは `.github/workflows/release.yml` がテスト・ビルド・署名をしてGitHub Releasesに出す。友達のアプリは、起動時と1時間ごとに新しい版を探す。テストが落ちたときと、版を上げていないときは配らない。
+
+最初の1度だけ、リポジトリの持ち主が準備する（鍵と証明書を作ってGitHubのSecretsに登録する。値は画面に出ない）:
+
+```bash
+Packaging/setup-release.sh
+```
+
+できた `Packaging/update-public-key.txt` はコミットする。これがないと、更新機能のないアプリになる。
+
 ## 仕組み
+
+- `Updates`: 新しい版の確認と入れ替え（[Sparkle](https://sparkle-project.org)）。ランプを動かしている間は画面を出さず、右上のボタンだけにする
 
 - `SystemAudio`: Core Audioのプロセスタップで再生音を受け取る（マイクは使わない）
 - `BeatLink`: DJソフトからAbleton LinkでBPMと拍を受け取る（`Vendor/README.md` に変更点）。`ClubPattern` が光り方を決める
