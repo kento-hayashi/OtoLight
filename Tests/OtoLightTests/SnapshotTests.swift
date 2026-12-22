@@ -38,9 +38,11 @@ import XCTest
         club.preferences.isClub = true
         club.beats.tempo = 128
         club.beats.count = 2
-        club.glow.each = [lamps[0].id: 1, lamps[1].id: 0.05]
+        club.glow.each = [lamps[0].id: .init(brightness: 1, color: .init(hue: 0.9)), lamps[1].id: .init(brightness: 0.3, color: .init(hue: 0.55))]
+        club.beats.section = .buildup
         let waiting = AppModel(previewLamps: lamps, running: true, brightness: 0.5)
         waiting.preferences.isClub = true
+        waiting.preferences.club.kind = .fade
         var tuned = Preferences()
         tuned.gains = [6, 0, -6, -12, -24, -24, 3, 0]
         tuned.isManual = true
@@ -49,16 +51,19 @@ import XCTest
         let bands = [-12.0, -18, -24, -28, -33, -38, -44, -50]
         meter.add(Reading(bands: bands, span: 0.4...8.2, range: 2...11, brightness: 0.05))
         meter.add(Reading(bands: bands, span: 3...5.5, range: 2...11, brightness: 0.62))
+        let updates = Updates { false }
         let screens: [(String, AnyView)] = [
-            ("searching", AnyView(ContentView(model: AppModel(previewLamps: [])))),
-            ("denied", AnyView(ContentView(model: AppModel(previewLamps: [], bluetooth: .denied)))),
-            ("locked", AnyView(ContentView(model: AppModel(previewLamps: locked)))),
-            ("ready", AnyView(ContentView(model: AppModel(previewLamps: ready)))),
-            ("running", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, brightness: 0.85)))),
-            ("silent", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, silent: true, brightness: 0.05)))),
-            ("club", AnyView(ContentView(model: club))),
-            ("waiting", AnyView(ContentView(model: waiting))),
-            ("testing", AnyView(ContentView(model: testing))),
+            ("searching", AnyView(ContentView(model: AppModel(previewLamps: []), updates: updates))),
+            ("denied", AnyView(ContentView(model: AppModel(previewLamps: [], bluetooth: .denied), updates: updates))),
+            ("locked", AnyView(ContentView(model: AppModel(previewLamps: locked), updates: updates))),
+            ("ready", AnyView(ContentView(model: AppModel(previewLamps: ready), updates: updates))),
+            ("running", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, brightness: 0.85), updates: updates))),
+            ("silent", AnyView(ContentView(model: AppModel(previewLamps: lamps, running: true, silent: true, brightness: 0.05), updates: updates))),
+            ("club", AnyView(ContentView(model: club, updates: updates))),
+            ("update", AnyView(ContentView(model: club, updates: Updates(waiting: "0.9.0")))),
+            ("timing", AnyView(TimingSheet(model: club, lamp: lamps[0].mac, time: 1000.08))),
+            ("waiting", AnyView(ContentView(model: waiting, updates: updates))),
+            ("testing", AnyView(ContentView(model: testing, updates: updates))),
             ("tuning", AnyView(TuningPanel(preferences: .constant(tuned), meter: meter).frame(width: 620))),
             ("login", AnyView(LoginSheet(model: AppModel(previewLamps: locked)))),
         ]

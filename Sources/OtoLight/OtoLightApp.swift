@@ -5,7 +5,12 @@ import SwiftUI
 
     var body: some Scene {
         Window("OtoLight", id: "main") {
-            ContentView(model: delegate.model).onAppear { delegate.model.activate() }
+            ContentView(model: delegate.model, updates: delegate.updates).onAppear { delegate.model.activate() }
+        }
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("アップデートを確認…") { delegate.updates.check() }.disabled(!delegate.updates.isAvailable)
+            }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -13,7 +18,8 @@ import SwiftUI
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    let model = AppModel.make()
+    private(set) lazy var updates = Updates { [model] in model.isRunning || model.isStopping }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

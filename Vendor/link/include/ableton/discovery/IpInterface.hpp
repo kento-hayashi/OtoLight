@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <cstdlib>
+
 #include <ableton/discovery/AsioTypes.hpp>
 #include <ableton/util/Injected.hpp>
 
@@ -27,15 +29,27 @@ namespace ableton
 namespace discovery
 {
 
+// OtoLight (2026-12-23): tests must not join a real DJ session on the same network.
+inline unsigned short discoveryPort()
+{
+  static const unsigned short port = []
+  {
+    const char* value = std::getenv("OTOLIGHT_LINK_PORT");
+    return static_cast<unsigned short>(value ? std::atoi(value) : 20808);
+  }();
+  return port;
+}
+
+
 inline UdpEndpoint multicastEndpointV4()
 {
-  return {makeAddress("224.76.78.75"), 20808};
+  return {makeAddress("224.76.78.75"), discoveryPort()};
 }
 
 inline UdpEndpoint multicastEndpointV6(uint64_t scopeId)
 {
   // This is a non-permanently-assigned link-local multicast address (RFC4291)
-  return {makeAddress("ff12::8080%" + std::to_string(scopeId)), 20808};
+  return {makeAddress("ff12::8080%" + std::to_string(scopeId)), discoveryPort()};
 }
 
 // Type tags for dispatching between unicast and multicast packets

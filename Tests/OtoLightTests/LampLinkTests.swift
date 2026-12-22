@@ -13,6 +13,7 @@ private final class FakeLamp: LampTransport {
     var key = testKey
     var muted = false
     var dropReplies = 0
+    var rejections = 0
     var staleReply: Data?
     var opens = 0
     var received: [Int] = []
@@ -70,6 +71,9 @@ private final class FakeLamp: LampTransport {
         var body = Data()
         var status: UInt8 = 1
         switch Array(command.prefix(3)) {
+        case [0x0F, 0x4A, 0x01] where rejections > 0:
+            rejections -= 1
+            return Data([4])
         case [0x0F, 0x4A, 0x01]:
             body = Data([isOn ? 0x80 : 0, UInt8(brightness), 10, 20, 30, 0, 0x0A, 0x8C, 0, 2])
             body[1] = UInt8(brightness)
@@ -178,18 +182,22 @@ final class LampLinkTests: XCTestCase {
     }
 
     /// 往復0.115秒のランプに、128 BPMの拍を遅れの分だけ早く送る。
-    func testBeatsAreSentAheadOnTime() {
+    func testFlashesArriveOnTheBeat() { beatsArriveOnTime(.flash) }
+    func testFadesArriveOnTheBeat() { beatsArriveOnTime(.fade) }  // 命令の多い光り方でも、次の拍に遅れない
+
+    private func beatsArriveOnTime(_ kind: ClubPattern.Kind) {
         let lamp = FakeLamp(queue, mode: .ctr)
         lamp.delay = 0.115
         let link = make(lamp)
         queue.sync { link.start() }
         XCTAssertTrue(wait(2) { link.phase == .running })
         let beat = Beat(tempo: 128, position: 0, time: ProcessInfo.processInfo.systemUptime)
-        let pattern = ClubPattern()
+        var pattern = ClubPattern()
+        pattern.kind = kind
         for _ in 0..<1200 {
             queue.sync {
-                let frame = pattern.frame(position: beat.position(at: ProcessInfo.processInfo.systemUptime + link.latency), lamp: 0, of: 1)
-                link.setBrightness(frame.isLit ? 100 : 5, color: frame.hue.map { .init(hue: $0) })
+                let light = pattern.light(position: beat.position(at: ProcessInfo.processInfo.systemUptime + link.latency), tempo: 128, lamp: 0, of: 1)
+                link.setBrightness(Int(5 + 95 * light.level), color: light.color)
             }
             usleep(5000)
         }
@@ -200,6 +208,7 @@ final class LampLinkTests: XCTestCase {
             return (position - position.rounded()) * 60 / 128
         }
         XCTAssertGreaterThan(errors.count, 8)
+        print("ずれ(ms)", kind, errors.map { Int(($0 * 1000).rounded()) })
         XCTAssertLessThan(errors.map(abs).max() ?? 1, 0.03, "\(errors)")
     }
 
@@ -304,7 +313,18 @@ final class LampLinkTests: XCTestCase {
         let link = make(lamp)
         queue.sync { link.start() }
         XCTAssertTrue(wait(2) { link.phase == .badKey })
-        XCTAssertEqual(queue.sync { lamp.opens }, 1, "合わないキーで何度も試さない")
+        XCTAssertEqual(queue.sync { lamp.opens }, 2, "一度だけ確かめ直し、何度も試さない")
+    }
+
+    func testOneRejectionIsNotAWrongKey() {
+        let lamp = FakeLamp(queue, mode: .ctr)
+        lamp.rejections = 1
+        let link = make(lamp)
+        queue.sync { link.start() }
+        XCTAssertTrue(wait(2) { link.phase == .running })
+        // 動いている途中のつなぎ直しでも止まらない
+        queue.sync { lamp.rejections = 1; link.didClose("test") }
+        XCTAssertTrue(wait(5) { link.phase == .running && lamp.rejections == 0 })
     }
 
     func testStopWhileConnecting() {

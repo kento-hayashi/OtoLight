@@ -10,12 +10,21 @@ let link: [CXXSetting] = [
 let package = Package(
     name: "OtoLight",
     platforms: [.macOS("14.2")],
+    dependencies: [
+        // アプリの自動更新
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
+    ],
     targets: [
         .target(name: "CLink", cxxSettings: link + [.define("OTOLIGHT_LISTEN_ONLY")]),
         // djayの代わりをする、改造していないLinkの相手（テスト用）
         .executableTarget(name: "FakeDJ", cxxSettings: link),
         .target(name: "OtoLightCore", dependencies: ["CLink"]),
-        .executableTarget(name: "OtoLight", dependencies: ["OtoLightCore"]),
+        .executableTarget(
+            name: "OtoLight",
+            dependencies: ["OtoLightCore", .product(name: "Sparkle", package: "Sparkle")],
+            // Sparkleは OtoLight.app/Contents/Frameworks に入れる
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
         .testTarget(name: "OtoLightTests", dependencies: ["OtoLightCore", "OtoLight", "FakeDJ"]),
     ],
     cxxLanguageStandard: .cxx17

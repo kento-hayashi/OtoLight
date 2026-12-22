@@ -5,38 +5,86 @@ import XCTest
 @testable import OtoLightCore
 
 final class BeatTests: XCTestCase {
+    private func pattern(_ kind: ClubPattern.Kind, _ change: (inout ClubPattern) -> Void = { _ in }) -> ClubPattern {
+        var pattern = ClubPattern()
+        pattern.kind = kind
+        change(&pattern)
+        return pattern
+    }
+
+    private func level(_ pattern: ClubPattern, _ position: Double, _ lamp: Int = 0, of count: Int = 2) -> Double {
+        pattern.light(position: position, tempo: 128, lamp: lamp, of: count).level
+    }
+
     func testFlashesOnEveryBeat() {
-        let pattern = ClubPattern()
-        XCTAssertTrue(pattern.frame(position: 8, lamp: 0, of: 2).isLit)
-        XCTAssertTrue(pattern.frame(position: 7.9999999, lamp: 0, of: 2).isLit)
-        XCTAssertFalse(pattern.frame(position: 8.5, lamp: 0, of: 2).isLit)
-        XCTAssertTrue(pattern.frame(position: -3, lamp: 1, of: 2).isLit, "拍は負の数にもなる")
+        for kind in [ClubPattern.Kind.flash, .fade] {
+            XCTAssertEqual(level(pattern(kind), 8), 1)
+            XCTAssertEqual(level(pattern(kind), 7.9999999), 1)
+            XCTAssertEqual(level(pattern(kind), 8.8), 0)
+            XCTAssertEqual(level(pattern(kind), -3, 1), 1, "拍は負の数にもなる")
+        }
     }
 
     func testAlternatesBetweenLamps() {
-        var pattern = ClubPattern()
-        pattern.lights = .alternate
+        let pattern = pattern(.flash) { $0.lights = .alternate }
         for beat in -4..<4 {
-            let lit = (0..<2).map { pattern.frame(position: Double(beat), lamp: $0, of: 2).isLit }
-            XCTAssertEqual(lit.filter { $0 }.count, 1)
-            XCTAssertEqual(lit[0], beat % 2 == 0)
-            XCTAssertTrue(pattern.frame(position: Double(beat), lamp: 0, of: 1).isLit, "1台なら毎拍光る")
+            XCTAssertEqual(level(pattern, Double(beat), 0) + level(pattern, Double(beat), 1), 1)
+            XCTAssertEqual(level(pattern, Double(beat), 0), beat % 2 == 0 ? 1 : 0)
+            XCTAssertEqual(level(pattern, Double(beat), 0, of: 1), 1, "1台なら毎拍光る")
         }
     }
 
     func testColorChangesPerBeatOrBar() {
         func hues(_ colors: ClubPattern.Colors) -> [Double?] {
-            var pattern = ClubPattern()
-            pattern.colors = colors
-            return (0..<8).map { pattern.frame(position: Double($0) + 0.1, lamp: 0, of: 1).hue }
+            let pattern = pattern(.flash) { $0.colors = colors }
+            return (0..<8).map { pattern.light(position: Double($0) + 0.1, tempo: 128, lamp: 0, of: 1).hue }
         }
         XCTAssertEqual(Set(hues(.beat)).count, 8)
         XCTAssertEqual(Set(hues(.bar)).count, 2)
         XCTAssertEqual(hues(.keep), Array(repeating: nil, count: 8))
     }
 
+    /// どの光り方・展開・台数でも、値がおかしくならず、明暗か色がはっきり動く。
+    func testEveryPatternMoves() {
+        for kind in ClubPattern.Kind.allCases {
+            for section in SongSection.allCases {
+                for count in 1...3 {
+                    for lamp in 0..<count {
+                        let lights = stride(from: -40.0, to: 40, by: 0.05).map {
+                            pattern(kind).light(position: $0, tempo: 128, lamp: lamp, of: count, section: section, elapsed: max(0, $0))
+                        }
+                        XCTAssertTrue(lights.allSatisfy { (0...1).contains($0.level) && (0..<1).contains($0.hue ?? 0) && (0...1).contains($0.white) })
+                        XCTAssertGreaterThan(lights.map(\.level).max()! - lights.map(\.level).min()!, 0.5, "\(kind) \(section)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testAutoFollowsTheSections() {
+        func lights(_ section: SongSection, _ elapsed: Double) -> [Light] {
+            stride(from: 0.0, to: 4, by: 0.05).map { pattern(.auto).light(position: $0, tempo: 128, lamp: 0, of: 2, section: section, elapsed: elapsed) }
+        }
+        func flashes(_ lights: [Light]) -> Int { zip(lights, lights.dropFirst()).filter { $0.level == 0 && $1.level > 0 }.count }
+        XCTAssertLessThan(lights(.breakdown, 4).map(\.level).max()!, 0.6)
+        XCTAssertGreaterThan(flashes(lights(.buildup, 10)), flashes(lights(.buildup, 2)))
+        XCTAssertGreaterThan(lights(.buildup, 20)[0].white, lights(.buildup, 2)[0].white)
+        XCTAssertTrue(lights(.drop, 0.5).allSatisfy { $0.level == 1 && $0.color == .init(r: 255, g: 255, b: 255) })
+        // ランプが追いつけない速さにはしない
+        let fast = stride(from: 0.0, to: 4, by: 0.02).map { pattern(.auto).light(position: $0, tempo: 174, lamp: 0, of: 2, section: .buildup, elapsed: 20) }
+        XCTAssertLessThanOrEqual(Double(flashes(fast) + 1) / 4 * 174 / 60, 6.5)
+    }
+
+    func testOldClubSettingsAreKept() throws {
+        let old = Data(#"{"lights":"alternate","colors":"bar","flashes":2,"advance":0.05}"#.utf8)
+        let read = try JSONDecoder().decode(ClubPattern.self, from: old)
+        XCTAssertEqual(read, pattern(.auto) { $0.lights = .alternate; $0.colors = .bar; $0.flashes = 2; $0.advance = 0.05 })
+    }
+
     /// OtoLightを先に起動しておき、あとから擬似djay（別プロセス）がつながる。
     func testReceivesBeatWithoutDisturbingTheDJ() throws {
+        // 動いている本物のDJソフトとは、絶対につながない
+        setenv("OTOLIGHT_LINK_PORT", "\(Int.random(in: 21000...29000))", 1)
         let link = BeatLink()
         link.start()
         XCTAssertNil(link.beat)

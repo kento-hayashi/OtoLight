@@ -53,6 +53,7 @@ public final class LampCenter: NSObject, CBCentralManagerDelegate {
     private var publishScheduled = false
     private var style = LampStyle.level
     private var follower: DispatchSourceTimer?
+    private var delays: [String: Double] = [:]
 
     public init(keys: KeyStore) {
         self.keys = keys
@@ -117,8 +118,18 @@ public final class LampCenter: NSObject, CBCentralManagerDelegate {
         queue.async { for link in self.links.values { link.setBrightness(percent, color: color) } }
     }
 
-    /// 何台目か・全部で何台か・光る時刻から、明るさと色を決める。
-    public typealias Frame = @Sendable (_ lamp: Int, _ count: Int, _ time: Double) -> (Int, LampState.RGB?)
+    /// 光っているランプの中での位置。
+    public struct Spot: Sendable {
+        public let index: Int
+        public let count: Int
+        public let mac: String
+    }
+
+    /// どのランプか・光る時刻から、明るさと色を決める。
+    public typealias Frame = @Sendable (_ spot: Spot, _ time: Double) -> (Int, LampState.RGB?)
+
+    /// 届いてから光るまでの遅れ（秒）。通信の遅れは自動で測るので、目で合わせた残りの分だけを渡す。
+    public func setDelays(_ delays: [String: Double]) { queue.async { self.delays = delays } }
 
     /// 命令が届くまでの遅れの分だけ先の時刻で `frame` を求め、早めに送り続ける。nilでやめる。
     public func follow(_ frame: Frame?) {
@@ -131,8 +142,9 @@ public final class LampCenter: NSObject, CBCentralManagerDelegate {
             timer.setEventHandler { [unowned self] in  // self が持つタイマーなので、先に消えることはない
                 let now = ProcessInfo.processInfo.systemUptime
                 let running = self.runningLinks
-                for (i, link) in running.enumerated() {
-                    let (percent, color) = frame(i, running.count, now + link.latency)
+                for (i, (mac, link)) in running.enumerated() {
+                    let spot = Spot(index: i, count: running.count, mac: mac)
+                    let (percent, color) = frame(spot, now + link.latency + (delays[mac] ?? 0))
                     link.setBrightness(percent, color: color)
                 }
             }
@@ -142,12 +154,12 @@ public final class LampCenter: NSObject, CBCentralManagerDelegate {
     }
 
     /// 画面と同じ並び順。
-    private var runningLinks: [LampLink] {
-        links.filter { $0.value.phase == .running }
-            .sorted { a, b in
-                guard let x = entries[a.key]?.advertisement, let y = entries[b.key]?.advertisement else { return false }
-                return (x.model.rawValue, x.mac) < (y.model.rawValue, y.mac)
-            }.map(\.value)
+    private var runningLinks: [(mac: String, link: LampLink)] {
+        links.compactMap { id, link -> (String, String, LampLink)? in
+            guard link.phase == .running, let ad = entries[id]?.advertisement else { return nil }
+            return (ad.model.rawValue, ad.mac, link)
+        }
+        .sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map { ($0.1, $0.2) }
     }
 
     private func transport(_ peripheral: CBPeripheral) -> PeripheralTransport? {
