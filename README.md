@@ -19,7 +19,8 @@ swift test --parallel            # 擬似ランプを使ったテスト
 ## 新しい版を配る
 
 1. `Packaging/Info.plist` の `CFBundleShortVersionString` を上げ、`CHANGELOG.md` の一番上に同じ版の説明を足す
-2. `main` にマージしてpushする
+2. 手元で `swift test --parallel` を通す。ランプの時間精度を測る3件は、GitHubの仮想マシンでは時計が粗くて測れず、ここでしか確かめられない
+3. `main` にマージしてpushする
 
 あとは `.github/workflows/release.yml` がテスト・ビルド・署名をして、[Releases](https://github.com/kento-hayashi/OtoLight/releases/latest)に出す。初めて渡す人には、そこの `OtoLight.zip` を渡す。友達のアプリは、起動時と1時間ごとに新しい版を探す。テストが落ちたときと、版を上げていないときは配らない。
 
